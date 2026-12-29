@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Jogak Camera</title>
-<meta name="description" content="Webcam effect tool that scans your hands and breaks the picture into square tiles inside a box you frame with both hands. Also face shatter, face scan, x-ray window and fingertip smoke. Works with a camera, video or photo and saves photos and recordings. Black, white and gray, laid out like a phone camera. 조각 카메라, 손동작 웹캠 효과, mosaic glitch filter.">
+<meta name="description" content="Webcam effect tool that scans your hands and breaks the picture into square tiles inside a box you frame with both hands. Also face shatter, face scan, x-ray window and fingertip smoke, with colored filters on the pieces. Works with a camera, video or photo and saves photos and recordings. Black, white and gray, laid out like a phone camera. 조각 카메라, 손동작 웹캠 효과, mosaic glitch filter.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:dark;--glass:rgba(30,30,30,.78);--soft:#a6a6a6}
@@ -76,11 +76,12 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radiu
 <footer>
   <div id="tools">
     <label id="size-l">Tile size <input id="size" type="range" min="8" max="26" value="15"></label>
+    <button id="color" aria-pressed="true" title="Shortcut: L">Color</button>
     <button id="mix" title="Shortcut: S">Shuffle</button>
     <button id="wipe" title="Shortcut: C">Clear</button>
     <button id="pin" aria-pressed="false" title="Shortcut: F">Freeze</button>
     <button id="skel" aria-pressed="true" title="Shortcut: H">Hand scan</button>
-    <button id="mono" aria-pressed="true" title="Shortcut: M">Mono</button>
+    <button id="mono" aria-pressed="false" title="Shortcut: M">Mono</button>
   </div>
   <div id="modes"></div>
   <div id="bar">
@@ -98,9 +99,11 @@ const CFG = {
   holes: 0.3,        // 깨지지 않고 남는 칸의 비율
   scatter: 0.75,     // 가장자리가 흩어지는 정도
   shift: [1.4, 3.6], // 조각이 어긋나는 거리 (칸 단위)
-  hold: 0.9,         // 손을 멈추고 이만큼(초) 있으면 박스가 화면에 남음
-  grace: 350,        // 손을 놓쳐도 이만큼(밀리초)은 마지막 위치를 유지
+  grace: 250,        // 손을 놓쳐도 이만큼(밀리초)은 마지막 위치를 유지
   boxHoles: 0.12,    // 박스 안에서 깨지지 않는 칸의 비율
+  colors: ['#f7d03c', '#c1279f', '#4db52e', '#1f7a3a', '#1746b8', '#e5382d', '#2aa3b8', '#cf8a1c', '#6b3bd1', '#f23d8f', '#8c2f2a', '#5cc79a'],
+  tinted: 0.5,       // 색 필터가 들어가는 조각의 비율
+  tintPower: 0.56,   // 색 필터 진하기 (0~1)
   smooth: 0.5,       // 손 떨림 보정 (작을수록 부드럽고 느림)
 };
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0';
@@ -192,7 +195,7 @@ function openness(h) {
 }
 
 /* ───────── 효과 1: 조각 ───────── */
-const cells = new Map();
+const cells = new Map(), from = new Map();   // 칸별 진행도, 칸이 속한 손 박스
 const tones = { pale: mk(), gray: mk(), deep: mk() };
 function hash(i, j, k) {
   let n = Math.imul(i + 101, 374761393) ^ Math.imul(j + 211, 668265263) ^ Math.imul(k + 1, 1274126177) ^ Math.imul(seed, 2246822519);
@@ -233,6 +236,7 @@ function control(dt) {
 function tiles(dt) {
   control(dt);
   ctx.drawImage(src, 0, 0);
+  if (color) return collage((x, y, m, h) => amount > .04 && (Math.hypot(x - center.x, (y - center.y) * .85) - m) / reach + (h - .5) * CFG.scatter < amount);
   shatter(dt, (i, j, s) => {
     const d = Math.hypot((i + .5) * s - center.x, ((j + .5) * s - center.y) * .85) / reach;
     return amount > .04 && hash(i, j, 1) > CFG.holes && d + (hash(i, j, 2) - .5) * CFG.scatter < amount;
@@ -242,35 +246,106 @@ function tiles(dt) {
 function shatter(dt, isOn) {
   const s = Math.max(W, H) / (34 - $('size').value), nx = Math.ceil(W / s), ny = Math.ceil(H / s);
   const list = [];
+  if (!cells.size) from.clear();
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const key = j * 999 + i, on = isOn(i, j, s);
     let p = cells.get(key) || 0;
     p = clamp(p + (on ? lap * 5 : -lap * 4));
-    if (p) { cells.set(key, p); list.push([i, j, p]); } else cells.delete(key);
+    if (on?.w) from.set(key, on);
+    if (p) { cells.set(key, p); list.push([i, j, p, from.get(key)]); } else cells.delete(key);
   }
   if (!list.length) return;
   paintTones();
   const lw = Math.max(1, W / 900);
   ctx.fillStyle = 'rgba(0,0,0,.3)';
   for (const [i, j, p] of list) { ctx.globalAlpha = p; ctx.fillRect(i * s - lw, j * s - lw, s + lw * 3, s + lw * 3); }
-  for (const [i, j, p] of list) {
+  for (const [i, j, p, box] of list) {
     // 이웃 칸끼리 같은 방향으로 밀려야 눈·입이 이어져 보인다
     const solo = hash(i, j, 3) < .2, gi = solo ? i + 500 : Math.floor((i + (j >> 1) % 2) / 3), gj = solo ? j : j >> 1;
     const e = 1 - (1 - p) ** 3, a = hash(gi, gj, 4) * 6.283;
     const m = (CFG.shift[0] + hash(gi, gj, 5) * (CFG.shift[1] - CFG.shift[0])) * s * e;
-    const sx = clamp(i * s + Math.cos(a) * m, 0, W - s), sy = clamp(j * s + Math.sin(a) * m, 0, H - s);
-    const t = hash(i, j, 6), from = t < .42 ? src : t < .68 ? tones.pale[0] : t < .82 ? tones.gray[0] : tones.deep[0];
+    let sx = i * s + Math.cos(a) * m, sy = j * s + Math.sin(a) * m;
+    if (box) { sx = box.x + hash(gi, gj, 7) * Math.max(0, box.w - s * 3) + (i % 3) * s; sy = box.y + hash(gi, gj, 8) * Math.max(0, box.h - s * 2) + (j % 2) * s; sx = clamp(sx, box.x, Math.max(box.x, box.x + box.w - s)); sy = clamp(sy, box.y, Math.max(box.y, box.y + box.h - s)); }
+    sx = clamp(sx, 0, W - s); sy = clamp(sy, 0, H - s);
+    const t = hash(i, j, 6), img = t < .42 ? src : t < .68 ? tones.pale[0] : t < .82 ? tones.gray[0] : tones.deep[0];
     ctx.globalAlpha = Math.min(1, p * 2);
-    ctx.drawImage(from, sx, sy, s, s, i * s, j * s, s, s);
+    ctx.drawImage(img, sx, sy, s, s, i * s, j * s, s, s);
   }
   ctx.strokeStyle = '#fff'; ctx.lineWidth = lw;
   for (const [i, j, p] of list) { ctx.globalAlpha = p * .8; ctx.strokeRect(i * s, j * s, s, s); }
   ctx.globalAlpha = 1;
 }
 
+/* ───────── 색 콜라주: 크기가 다른 조각 + 눈·코·입 + 색 필터 ───────── */
+let color = true, plan = { key: '', list: [] };
+const SHAPES = [[2, 2], [4, 2], [2, 4], [3, 3], [5, 2], [2, 5], [1, 1], [2, 1], [1, 2], [3, 2], [2, 3], [1, 1], [3, 1], [4, 3]];   // 가로 x 세로 (작은 칸 단위)
+function layout() {
+  const s = Math.max(W, H) / (34 - $('size').value) / 2, key = [seed, s, W, H].join();
+  if (plan.key === key) return plan.list;
+  const nx = Math.ceil(W / s), ny = Math.ceil(H / s), used = new Uint8Array(nx * ny), list = [];
+  const free = (i, j, w, h) => { if (i + w > nx || j + h > ny) return false; for (let b = j; b < j + h; b++) for (let a = i; a < i + w; a++) if (used[b * nx + a]) return false; return true; };
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    if (used[j * nx + i]) continue;
+    let [w, h] = SHAPES[hash(i, j, 11) * SHAPES.length | 0];
+    while (!free(i, j, w, h)) w > h ? w-- : h > 1 ? h-- : w--;
+    for (let b = j; b < j + h; b++) used.fill(1, b * nx + i, b * nx + i + w);
+    const small = w * h <= 2, R = k => hash(i, j, k);
+    list.push({
+      x: i * s, y: j * s, w: w * s, h: h * s, near: R(12), pick: R(13), zoom: .8 + R(14) * .6, ang: R(15) * 6.283, u: R(21), v: R(22), box: null, p: 0,
+      skip: R(16) < (small ? .45 : .24), solid: small && R(17) < .6, out: small && R(18) < .3 ? s * 3.5 : 0,
+      tint: R(19) < CFG.tinted ? CFG.colors[R(20) * CFG.colors.length | 0] : null, chip: CFG.colors[R(20) * 6 | 0],
+    });
+  }
+  plan = { key, list };
+  return list;
+}
+// 조각 모양에 어울리는 얼굴 부위를 고른다. 얼굴이 없으면 근처 화면을 어긋나게 잘라 온다
+function crop(t) {
+  const ar = t.w / t.h;
+  if (t.box) {                                  // 손 박스: 박스 안에 비친 것만 사용
+    const b = t.box, m = Math.min(b.w, b.h) * .06, bw = b.w - m * 2, bh = b.h - m * 2;   // 손끝이 덜 찍히게 살짝 안쪽
+    const w = Math.min(bw, bh * ar) * (.4 + .6 * t.pick), h = w / ar;
+    return [clamp(b.x + m + (bw - w) * t.u, 0, W - w), clamp(b.y + m + (bh - h) * t.v, 0, H - h), w, h];
+  }
+  let c = null, bw = t.w * t.zoom, bh = t.h * t.zoom;
+  if (face && t.pick < .82) {
+    const a = face[33], b = face[263], f = k => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+    const e = dist(a, b), tall = dist(face[10], face[152]), lips = mid(face[61], face[291]), nose = face[1];
+    const parts = {
+      eyeL: [f(.19), e * .55, e * .34], eyeR: [f(.81), e * .55, e * .34], eyes: [f(.5), e * 1.25, e * .36],
+      lips: [lips, e * .68, e * .32], nose: [{ x: nose.x, y: nose.y - e * .06 }, e * .5, e * .42],
+      halfL: [mid(f(.19), lips), e * .42, tall * .62], halfR: [mid(f(.81), lips), e * .42, tall * .62],
+    };
+    const set = ar > 1.7 ? ['eyes', 'lips', 'eyes', 'eyeL', 'eyeR', 'lips'] : ar < .7 ? ['halfL', 'halfR', 'halfR', 'eyeL', 'halfL', 'eyeR'] : ['eyeL', 'nose', 'lips', 'eyeR', 'nose', 'halfR'];
+    [c, bw, bh] = parts[set[t.pick / .82 * set.length | 0]];
+  }
+  c ??= { x: t.x + t.w / 2 + Math.cos(t.ang) * W * .1, y: t.y + t.h / 2 + Math.sin(t.ang) * W * .1 };
+  const w = Math.min(Math.max(bw, bh * ar), W, H * ar), h = w / ar;
+  return [clamp(c.x - w / 2, 0, W - w), clamp(c.y - h / 2, 0, H - h), w, h];
+}
+function collage(inside) {
+  const list = layout(); let top = 0;
+  for (const t of list) {
+    const on = !t.skip && inside(t.x + t.w / 2, t.y + t.h / 2, t.out, t.near);
+    if (on?.w) t.box = on;                       // 사라지는 동안에는 마지막 박스를 기억
+    t.p = clamp(t.p + (on ? lap * 6 : -lap * 6)); top = Math.max(top, t.p);
+  }
+  if (!top) return;
+  ctx.fillStyle = '#000'; ctx.globalAlpha = top * .32; ctx.fillRect(0, 0, W, H);   // 배경을 살짝 어둡게
+  for (const t of list) {
+    if (!t.p) continue;
+    const k = .7 + .3 * (1 - (1 - t.p) ** 3), w = t.w * k, h = t.h * k, x = t.x + (t.w - w) / 2, y = t.y + (t.h - h) / 2;
+    ctx.globalAlpha = Math.min(1, t.p * 2);
+    if (t.solid) { ctx.fillStyle = t.chip; ctx.fillRect(x, y, w, h); continue; }
+    ctx.drawImage(src, ...crop(t), x, y, w, h);
+    if (t.tint) { ctx.globalAlpha *= CFG.tintPower; ctx.fillStyle = t.tint; ctx.fillRect(x, y, w, h); }
+  }
+  ctx.globalAlpha = 1;
+}
+
 /* ───────── 효과: 손 박스 (두 손의 엄지·검지로 만든 네모만 깨짐) ───────── */
-let boxes = [], live = null, held = 0, fist = 0, anchor = null, stamped = false, showHands = true;
-function clearBoxes() { boxes = []; live = null; held = fist = 0; anchor = null; stamped = false; }
+let boxes = [], live = null, showHands = true;   // live: 지금 손이 만든 박스, boxes: 사진 위에 직접 그린 박스
+function clearBoxes() { boxes = []; live = null; }
 function rectOf(p) {
   const xs = p.map(q => q.x), ys = p.map(q => q.y), x = Math.min(...xs), y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
@@ -282,31 +357,24 @@ function handBox(dt) {
   const fists = !ptr && hands.length > 0 && hands.every(h => openness(h) < .12);
   const was = live;
   live = b && !fists && b.w > min && b.h > min ? b : null;
-  if (ptr) held = 0;
-  else if (was && !live && source === 'image') boxes.push(was);            // 사진에서는 손을 떼면 바로 남김
-  else if (live) {                                                         // 카메라에서는 잠깐 멈추면 남김
-    const moved = !anchor || Math.max(Math.abs(live.x - anchor.x), Math.abs(live.y - anchor.y), Math.abs(live.x + live.w - anchor.x - anchor.w), Math.abs(live.y + live.h - anchor.y - anchor.h)) > W * .035;
-    if (moved) { anchor = live; held = 0; stamped = false; } else held += lap;
-    if (held > CFG.hold && !stamped && source !== 'demo') { boxes.push(live); stamped = true; }
-  } else { anchor = null; held = 0; stamped = false; }
+  if (was && !live && source === 'image') boxes.push(was);   // 사진에는 손이 없으니 그린 박스를 남겨 둔다
   if (boxes.length > 8) boxes.shift();
-  fist = fists ? fist + lap : 0;
-  if (fist > .8) boxes = [];                                               // 주먹을 쥐고 있으면 모두 지움
 
   ctx.drawImage(src, 0, 0);
   const all = live ? [...boxes, live] : boxes;
-  shatter(dt, (i, j, s) => {
+  if (color) collage((x, y, m) => all.find(b => x > b.x - m && x < b.x + b.w + m && y > b.y - m && y < b.y + b.h + m));
+  else shatter(dt, (i, j, s) => {
     if (hash(i, j, 1) < CFG.boxHoles) return false;
     const x = (i + .5) * s, y = (j + .5) * s, m = hash(i, j, 2) < .16 ? s : 0;   // 가장자리 몇 칸은 밖으로 튀어나감
-    return all.some(b => x > b.x - m && x < b.x + b.w + m && y > b.y - m && y < b.y + b.h + m);
+    return all.find(b => x > b.x - m && x < b.x + b.w + m && y > b.y - m && y < b.y + b.h + m);
   });
   const u = Math.max(W, H) / 1280;
   if (!showHands) return;
   hands.forEach(h => scanHand(h, u));
   if (live) {
-    const k = stamped ? 1 : clamp(held / CFG.hold), { x, y, w, h } = live;
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = (stamped ? 3 : 1) * u; ctx.strokeRect(x, y, w, h);
-    ctx.lineWidth = 4 * u; corners(x - 7 * u, y - 7 * u, w + 14 * u, h + 14 * u, (18 + k * 26) * u);
+    const { x, y, w, h } = live;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = u; ctx.strokeRect(x, y, w, h);
+    ctx.lineWidth = 4 * u; corners(x - 7 * u, y - 7 * u, w + 14 * u, h + 14 * u, 24 * u);
   }
 }
 function scanHand(h, u) {
@@ -507,14 +575,14 @@ function record() {
 
 /* ───────── 화면 구성과 반복 ───────── */
 const MODES = {
-  box: ['Box', handBox, 'Frame a box with both hands. Hold still to keep it, make a fist to clear.', 'Drag on the picture to draw a box.'],
+  box: ['Box', handBox, 'Frame anything with both hands. Lower them and it disappears.', 'Drag on the picture to draw a box.'],
   tile: ['Shatter', tiles, 'Open your hand to break the picture. Close it to put it back.', 'Press and drag outward to break the picture.'],
   scan: ['Scan', scan, 'Look at the camera.', 'Open a photo with a face in it.'],
   xray: ['X-ray', xray, 'Make a window with your thumb and index finger.', 'Drag to open a window.'],
   smoke: ['Smoke', smoke, 'Smoke rises from your fingertips.', 'Drag across the picture.'],
 };
 $('modes').innerHTML = Object.entries(MODES).map(([k, m], i) => `<button data-m="${k}" title="Shortcut: ${i + 1}">${m[0]}</button>`).join('');
-function pick(m) { mode = m; document.querySelectorAll('[data-m]').forEach(b => b.ariaPressed = b.dataset.m === m); cells.clear(); $('size-l').hidden = $('mix').hidden = m !== 'tile' && m !== 'box'; $('pin').hidden = m !== 'tile'; $('wipe').hidden = $('skel').hidden = m !== 'box'; }
+function pick(m) { mode = m; document.querySelectorAll('[data-m]').forEach(b => b.ariaPressed = b.dataset.m === m); cells.clear(); plan.key = ''; $('color').hidden = $('size-l').hidden = $('mix').hidden = m !== 'tile' && m !== 'box'; $('pin').hidden = m !== 'tile'; $('skel').hidden = m !== 'box'; }
 $('modes').onclick = e => e.target.dataset.m && pick(e.target.dataset.m);
 $('cam').onclick = camera;
 $('file').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
@@ -528,12 +596,14 @@ $('size').oninput = () => { cells.clear(); try { localStorage.jogakSize = $('siz
 try { if (localStorage.jogakSize) $('size').value = localStorage.jogakSize; } catch {}
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-  const m = Object.keys(MODES)[e.key - 1], id = { KeyS: 'mix', KeyF: 'pin', KeyC: 'wipe', KeyM: 'mono', KeyH: 'skel', KeyP: 'shot', KeyR: 'rec' }[e.code];
+  const m = Object.keys(MODES)[e.key - 1], id = { KeyS: 'mix', KeyF: 'pin', KeyC: 'wipe', KeyM: 'mono', KeyL: 'color', KeyH: 'skel', KeyP: 'shot', KeyR: 'rec' }[e.code];
   if (m) pick(m); else if (id && !$(id).hidden) $(id).click();
 });
 
-let mono = true;
-$('mono').onclick = () => { mono = !mono; $('mono').ariaPressed = mono; };
+let mono = false;
+function setMono(v) { mono = v; $('mono').ariaPressed = v; }
+$('mono').onclick = () => setMono(!mono);
+$('color').onclick = () => { color = !color; $('color').ariaPressed = color; cells.clear(); plan.key = ''; setMono(!color); };
 let last = 0, lap = 0, seen = -1, tries = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -547,6 +617,7 @@ function frame(now) {
   if (mono) { sctx.globalCompositeOperation = 'saturation'; sctx.fillStyle = '#808080'; sctx.fillRect(0, 0, W, H); sctx.globalCompositeOperation = 'source-over'; }
   MODES[mode][1](dt);
   if (rec) { const n = (now - recAt) / 1000 | 0; $('time').textContent = `${n / 60 | 0}:${String(n % 60).padStart(2, '0')}`; }
+  $('wipe').hidden = mode !== 'box' || !boxes.length;
   const waiting = source !== 'demo' && !tracker.failed && !tracker.face;
   if (notice) say(notice);
   else if (source === 'demo') say('Demo. ' + MODES[mode][2]);
@@ -554,7 +625,7 @@ function frame(now) {
   else if (!waiting) say(source === 'image' ? (touched || mode === 'scan' && face ? '' : MODES[mode][3]) : hands.length || mode === 'scan' && face ? '' : MODES[mode][2]);
 }
 pick('box'); toDemo(); requestAnimationFrame(frame);
-window.jogak = { state: () => ({ source, W, H, hands: hands.length, open: hands.map(openness), face: !!face, amount, boxes: boxes.length, live, tiles: cells.size, tracker: { ready: !!tracker.face, failed: tracker.failed } }) };
+window.jogak = { state: () => ({ source, W, H, hands: hands.length, open: hands.map(openness), face: !!face, amount, boxes: boxes.length, live, tiles: cells.size + plan.list.filter(t => t.p).length, tracker: { ready: !!tracker.face, failed: tracker.failed } }) };
 </script>
 </body>
 </html>
