@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jogak Camera</title>
+<meta name="description" content="Webcam effect tool that scans your hands and breaks the picture into square tiles inside a box you frame with both hands. Also face shatter, face scan, x-ray window and fingertip smoke. Works with a camera, video or photo and saves photos and recordings. Black, white and gray, laid out like a phone camera. 조각 카메라, 손동작 웹캠 효과, mosaic glitch filter.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--glass:rgba(30,30,30,.78);--soft:#a6a6a6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#000;color:#fff;font:500 15px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",Inter,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow:hidden;position:relative;-webkit-user-select:none;user-select:none}
+#stage{position:absolute;inset:0}
+#out{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;touch-action:none;cursor:crosshair}
+#out.cover{object-fit:cover}
+#top{position:absolute;inset:16px 16px auto;display:grid;justify-items:center;gap:8px;pointer-events:none}
+#hint,#time{background:var(--glass);border-radius:18px;padding:8px 16px;text-align:center;max-width:46ch;text-wrap:balance}
+#time{background:#fff;color:#000;font-weight:600;font-variant-numeric:tabular-nums}
+#hint:empty{display:none}
+footer{position:absolute;inset:auto 0 0;padding:72px 16px calc(20px + env(safe-area-inset-bottom,0px));display:grid;gap:14px;justify-items:center;background:linear-gradient(transparent,rgba(0,0,0,.82) 62%);pointer-events:none}
+footer>*{pointer-events:auto;max-width:100%}
+button,.file{font:inherit;letter-spacing:inherit;color:#fff;background:none;border:0;min-height:44px;padding:0 16px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;border-radius:22px;transition:background .18s,color .18s,transform .12s}
+button:active,.file:active{transform:scale(.95)}
+:focus-visible,.file:focus-within{outline:2px solid #fff;outline-offset:3px}
+#tools{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+#tools button,#size-l{background:var(--glass);font-size:14px}
+#tools button:hover{background:#4a4a4a}
+#tools button[aria-pressed=true]{background:#e9e9e9;color:#000}
+#size-l{display:flex;align-items:center;gap:12px;border-radius:22px;padding:0 16px;height:44px}
+input[type=range]{-webkit-appearance:none;appearance:none;background:none;width:104px;height:44px;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:#8a8a8a}
+input[type=range]::-moz-range-track{height:3px;border-radius:2px;background:#8a8a8a}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-8.5px;border-radius:50%;background:#fff}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:50%;background:#fff}
+#modes{display:flex;gap:2px}
+#modes button{font-size:17px;color:var(--soft);padding:0 15px}
+#modes button:hover{color:#fff}
+#modes button[aria-pressed=true]{color:#fff;font-weight:700}
+#modes button[aria-pressed=true]::after{content:"";position:absolute;translate:0 17px;width:4px;height:4px;border-radius:50%;background:#fff}
+#bar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:20px;width:min(560px,100%)}
+#bar .file{justify-self:start;background:var(--glass)}
+#cam{justify-self:end;background:#fff;color:#000;font-weight:600}
+#cam.on{background:var(--glass);color:#fff}
+#shutters{display:flex;gap:14px}
+#shutters button{width:72px;height:72px;border-radius:50%;padding:0;font-size:14px;font-weight:600}
+#shot{background:#fff;color:#000;border:3px solid #000;box-shadow:0 0 0 3px #fff}
+#rec{border:3px solid #fff;background:rgba(0,0,0,.35)}
+#rec[aria-pressed=true]{background:#fff;color:#000;border-radius:20px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+[hidden]{display:none!important}
+@media(max-width:700px){
+  body{display:flex;flex-direction:column}
+  #stage{position:relative;flex:1;inset:auto}
+  footer{position:static;background:none;padding:14px 12px calc(16px + env(safe-area-inset-bottom,0px));gap:10px}
+  #tools{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;width:calc(100% + 24px);max-width:none;margin-inline:-12px;padding:3px 12px}
+  #tools>*{flex:none}
+  #modes button{padding:0 11px}
+  #bar{gap:10px}#shutters{gap:10px}#shutters button{width:62px;height:62px;font-size:13px}#bar .file,#cam{padding:0 12px;font-size:14px}
+}
+@media(min-width:701px){
+  footer{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;padding:56px 24px 20px;background:linear-gradient(transparent,rgba(0,0,0,.7))}
+  #bar{display:contents}#bar>*{pointer-events:auto}
+  #modes{grid-area:1/1;justify-self:start;margin-left:-14px}
+  #shutters{grid-area:1/2}
+  #bar .file{grid-area:1/3;justify-self:end;margin-right:134px}#cam{grid-area:1/3}
+  #tools{position:fixed;right:24px;top:50%;translate:0 -50%;flex-direction:column;flex-wrap:nowrap;align-items:flex-end}
+}
+@media(min-width:701px) and (max-width:980px){#modes{margin-left:-10px}#modes button{padding:0 8px;font-size:15px}#bar .file{margin-right:120px;padding:0 12px}#cam{padding:0 12px}#shutters button{width:60px;height:60px;font-size:13px}#shutters{gap:10px}footer{padding-inline:16px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main id="stage"><canvas id="out" aria-label="Live picture with the effect applied"></canvas>
+  <div id="top"><div id="time" hidden>0:00</div><div id="hint" role="status"></div></div>
+</main>
+<footer>
+  <div id="tools">
+    <label id="size-l">Tile size <input id="size" type="range" min="8" max="26" value="15"></label>
+    <button id="mix" title="Shortcut: S">Shuffle</button>
+    <button id="wipe" title="Shortcut: C">Clear</button>
+    <button id="pin" aria-pressed="false" title="Shortcut: F">Freeze</button>
+    <button id="skel" aria-pressed="true" title="Shortcut: H">Hand scan</button>
+    <button id="mono" aria-pressed="true" title="Shortcut: M">Mono</button>
+  </div>
+  <div id="modes"></div>
+  <div id="bar">
+    <label class="file">Open file<input id="file" type="file" accept="image/*,video/*"></label>
+    <div id="shutters"><button id="shot" title="Shortcut: P">Photo</button><button id="rec" aria-pressed="false" title="Shortcut: R">Record</button></div>
+    <button id="cam">Start camera</button>
+  </div>
+</footer>
+
+<script type="module">
+/* ───────── 설정: 여기 숫자를 바꿔 보며 느낌을 조절하세요 ───────── */
+const CFG = {
+  fist: 1.15,        // 이 값보다 작으면 주먹 (손끝~손목 거리 / 손바닥 길이)
+  open: 1.75,        // 이 값보다 크면 완전히 펼친 손
+  holes: 0.3,        // 깨지지 않고 남는 칸의 비율
+  scatter: 0.75,     // 가장자리가 흩어지는 정도
+  shift: [1.4, 3.6], // 조각이 어긋나는 거리 (칸 단위)
+  hold: 0.9,         // 손을 멈추고 이만큼(초) 있으면 박스가 화면에 남음
+  grace: 350,        // 손을 놓쳐도 이만큼(밀리초)은 마지막 위치를 유지
+  boxHoles: 0.12,    // 박스 안에서 깨지지 않는 칸의 비율
+  smooth: 0.5,       // 손 떨림 보정 (작을수록 부드럽고 느림)
+};
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0';
+const GCS = 'https://storage.googleapis.com/mediapipe-models/';
+const MODELS = {
+  hand: ['models/hand_landmarker.task', GCS + 'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'],
+  face: ['models/face_landmarker.task', GCS + 'face_landmarker/face_landmarker/float16/1/face_landmarker.task'],
+};
+
+const $ = id => document.getElementById(id);
+const out = $('out'), ctx = out.getContext('2d');
+const mk = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')]; };
+const [src, sctx] = mk(), [det, dctx] = mk();
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const say = t => { if ($('hint').textContent !== t) $('hint').textContent = t; };
+
+let W = 1280, H = 720, mode = 'tile', source = 'demo', media = null, stream = null;
+let hands = [], face = null, pinned = false, seed = 7;
+let amount = 0, reach = 300, center = { x: 640, y: 360 };
+let ptr = null, touched = false;
+let pad = 0;   // 화면 밖으로 잘린 좌우 폭 (캔버스 픽셀)
+
+function resize(w, h) {
+  const k = Math.min(1, 1280 / Math.max(w, h));
+  W = Math.round(w * k / 2) * 2; H = Math.round(h * k / 2) * 2;
+  for (const c of [out, src, ...Object.values(tones).map(t => t[0])]) { c.width = W; c.height = H; }
+  const d = 640 / Math.max(W, H); det.width = Math.round(W * d); det.height = Math.round(H * d);
+  center = { x: W / 2, y: H / 2 }; hands = []; face = null; cells.clear(); amount = 0; puffs.length = 0; clearBoxes(); fit();
+}
+
+/* ───────── 손·얼굴 추적 (MediaPipe) ───────── */
+const tracker = { hand: null, face: null, promise: null, failed: false };
+
+async function bytes(urls, label) {
+  let err;
+  for (const u of urls) try {
+    const r = await fetch(u); if (!r.ok) throw Error(r.status);
+    const rd = r.body.getReader(), parts = []; let n = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; say(`Loading ${label} ${(n / 1e6).toFixed(1)}MB`); }
+    return new Uint8Array(await new Blob(parts).arrayBuffer());
+  } catch (e) { err = e; }
+  throw err;
+}
+function loadTracker() {
+  return tracker.promise ??= (async () => {
+    say('Loading hand tracking');
+    const V = await import(MP + '/vision_bundle.mjs');
+    // 옆에 wasm 파일이 있으면 그것을, 없으면 CDN을 사용
+    const local = location.protocol !== 'file:' && await fetch('wasm/vision_wasm_internal.wasm', { method: 'HEAD' }).then(r => r.ok, () => false);
+    const set = {
+      wasmLoaderPath: MP + '/wasm/vision_wasm_internal.js',
+      wasmBinaryPath: local ? new URL('wasm/vision_wasm_internal.wasm', location.href).href : MP + '/wasm/vision_wasm_internal.wasm',
+    };
+    const make = async (Cls, key, label, extra) => {
+      const buf = await bytes(MODELS[key], label);
+      for (const delegate of ['GPU', 'CPU']) try {
+        return await Cls.createFromOptions(set, { baseOptions: { modelAssetBuffer: buf.slice(), delegate }, runningMode: 'VIDEO', ...extra });
+      } catch (e) { if (delegate === 'CPU') throw e; }
+    };
+    tracker.hand = await make(V.HandLandmarker, 'hand', 'hand model', { numHands: 2, minHandDetectionConfidence: .4, minHandPresenceConfidence: .4, minTrackingConfidence: .4 });
+    tracker.face = await make(V.FaceLandmarker, 'face', 'face model', { numFaces: 1 });
+  })().catch(e => { console.error(e); tracker.failed = true; });
+}
+const px = l => l.map(p => ({ x: p.x * W, y: p.y * H, z: p.z * W }));
+const ease = (old, now, k) => old ? now.map((p, i) => ({ x: old[i].x + (p.x - old[i].x) * k, y: old[i].y + (p.y - old[i].y) * k, z: old[i].z + (p.z - old[i].z) * k })) : now;
+
+function track() {
+  if (!tracker.hand) return;
+  dctx.drawImage(src, 0, 0, det.width, det.height);
+  const t = performance.now();
+  if (source !== 'image') {
+    const prev = [...hands];
+    hands = tracker.hand.detectForVideo(det, t).landmarks.map(px).map(h => {
+      const i = prev.findIndex(p => dist(p[0], h[0]) < W * .18);   // 직전 프레임의 같은 손 찾기
+      return Object.assign(ease(i < 0 ? null : prev.splice(i, 1)[0], h, CFG.smooth), { seen: t });
+    });
+    for (const p of prev) if (hands.length < 2 && t - p.seen < CFG.grace) hands.push(p);
+  }
+  if (tracker.face) { const f = tracker.face.detectForVideo(det, t).faceLandmarks[0]; face = f ? ease(face, px(f), CFG.smooth) : null; }
+}
+
+// 0 = 주먹, 1 = 활짝 편 손
+function openness(h) {
+  const palm = dist(h[0], h[9]) || 1;
+  const reach = [8, 12, 16, 20].reduce((s, i) => s + dist(h[0], h[i]), 0) / 4 / palm;
+  return clamp((reach - CFG.fist) / (CFG.open - CFG.fist));
+}
+
+/* ───────── 효과 1: 조각 ───────── */
+const cells = new Map();
+const tones = { pale: mk(), gray: mk(), deep: mk() };
+function hash(i, j, k) {
+  let n = Math.imul(i + 101, 374761393) ^ Math.imul(j + 211, 668265263) ^ Math.imul(k + 1, 1274126177) ^ Math.imul(seed, 2246822519);
+  n = Math.imul(n ^ n >>> 15, 2246822519); n = Math.imul(n ^ n >>> 13, 3266489917);
+  return ((n ^ n >>> 16) >>> 0) / 4294967296;
+}
+function paintTones() {
+  const lay = (c, steps) => {
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.drawImage(src, 0, 0);
+    for (const [op, color, a] of steps) { c.globalCompositeOperation = op; c.globalAlpha = a; c.fillStyle = color; c.fillRect(0, 0, W, H); }
+  };
+  lay(tones.pale[1], [['saturation', '#808080', 1], ['source-over', '#ffffff', .3]]);
+  lay(tones.gray[1], [['saturation', '#808080', 1], ['source-over', '#808080', .15]]);
+  lay(tones.deep[1], [['saturation', '#808080', 1], ['multiply', '#6a6a6a', .85]]);
+}
+function control(dt) {
+  let want = 0, at = null, r = null;
+  const base = Math.min(W, H) * .4;
+  const fc = face && { x: face[1].x, y: face[1].y };
+  const fs = face ? dist(face[10], face[152]) * .85 : 0;
+  if (ptr) {                                   // 화면을 드래그
+    want = clamp(ptr.spread / (Math.min(W, H) * .4)); at = ptr.at; r = base * 1.15;
+  } else if (hands.length > 1) {               // 두 손 사이를 벌리기
+    const [a, b] = hands.map(h => h[9]), d = dist(a, b);
+    want = clamp((d / W - .14) / .4) * Math.max(openness(hands[0]), openness(hands[1]));
+    at = mid(a, b); r = Math.max(base, d * .75);
+  } else if (hands.length) {                   // 한 손 펼치기
+    want = openness(hands[0]); at = fc || hands[0][9]; r = Math.max(base, fs);
+  } else if (source === 'image' && touched) want = amount;
+  if (pinned) want = Math.max(amount, ptr ? want : 0);
+  if (amount < .03 && want > .08) seed = 1 + Math.random() * 1e6 | 0;   // 펼칠 때마다 새 모양
+  amount += (want - amount) * (1 - Math.exp(-dt * (want > amount ? 9 : 6)));
+  if (at && !(pinned && !ptr)) {
+    const k = amount < .06 ? 1 : 1 - Math.exp(-dt * 7);
+    center.x += (at.x - center.x) * k; center.y += (at.y - center.y) * k; reach += (r - reach) * k;
+  }
+}
+function tiles(dt) {
+  control(dt);
+  ctx.drawImage(src, 0, 0);
+  shatter(dt, (i, j, s) => {
+    const d = Math.hypot((i + .5) * s - center.x, ((j + .5) * s - center.y) * .85) / reach;
+    return amount > .04 && hash(i, j, 1) > CFG.holes && d + (hash(i, j, 2) - .5) * CFG.scatter < amount;
+  });
+}
+// isOn(칸 x, 칸 y, 칸 크기)이 참인 칸을 깨뜨려 그린다
+function shatter(dt, isOn) {
+  const s = Math.max(W, H) / (34 - $('size').value), nx = Math.ceil(W / s), ny = Math.ceil(H / s);
+  const list = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const key = j * 999 + i, on = isOn(i, j, s);
+    let p = cells.get(key) || 0;
+    p = clamp(p + (on ? lap * 5 : -lap * 4));
+    if (p) { cells.set(key, p); list.push([i, j, p]); } else cells.delete(key);
+  }
+  if (!list.length) return;
+  paintTones();
+  const lw = Math.max(1, W / 900);
+  ctx.fillStyle = 'rgba(0,0,0,.3)';
+  for (const [i, j, p] of list) { ctx.globalAlpha = p; ctx.fillRect(i * s - lw, j * s - lw, s + lw * 3, s + lw * 3); }
+  for (const [i, j, p] of list) {
+    // 이웃 칸끼리 같은 방향으로 밀려야 눈·입이 이어져 보인다
+    const solo = hash(i, j, 3) < .2, gi = solo ? i + 500 : Math.floor((i + (j >> 1) % 2) / 3), gj = solo ? j : j >> 1;
+    const e = 1 - (1 - p) ** 3, a = hash(gi, gj, 4) * 6.283;
+    const m = (CFG.shift[0] + hash(gi, gj, 5) * (CFG.shift[1] - CFG.shift[0])) * s * e;
+    const sx = clamp(i * s + Math.cos(a) * m, 0, W - s), sy = clamp(j * s + Math.sin(a) * m, 0, H - s);
+    const t = hash(i, j, 6), from = t < .42 ? src : t < .68 ? tones.pale[0] : t < .82 ? tones.gray[0] : tones.deep[0];
+    ctx.globalAlpha = Math.min(1, p * 2);
+    ctx.drawImage(from, sx, sy, s, s, i * s, j * s, s, s);
+  }
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = lw;
+  for (const [i, j, p] of list) { ctx.globalAlpha = p * .8; ctx.strokeRect(i * s, j * s, s, s); }
+  ctx.globalAlpha = 1;
+}
+
+/* ───────── 효과: 손 박스 (두 손의 엄지·검지로 만든 네모만 깨짐) ───────── */
+let boxes = [], live = null, held = 0, fist = 0, anchor = null, stamped = false, showHands = true;
+function clearBoxes() { boxes = []; live = null; held = fist = 0; anchor = null; stamped = false; }
+function rectOf(p) {
+  const xs = p.map(q => q.x), ys = p.map(q => q.y), x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+function handBox(dt) {
+  const min = Math.min(W, H) * .09;
+  const p = ptr ? [ptr.from, ptr.now] : hands.length > 1 ? hands.flatMap(h => [h[4], h[8]]) : [];
+  const b = p.length > 1 ? rectOf(p) : null;
+  const fists = !ptr && hands.length > 0 && hands.every(h => openness(h) < .12);
+  const was = live;
+  live = b && !fists && b.w > min && b.h > min ? b : null;
+  if (ptr) held = 0;
+  else if (was && !live && source === 'image') boxes.push(was);            // 사진에서는 손을 떼면 바로 남김
+  else if (live) {                                                         // 카메라에서는 잠깐 멈추면 남김
+    const moved = !anchor || Math.max(Math.abs(live.x - anchor.x), Math.abs(live.y - anchor.y), Math.abs(live.x + live.w - anchor.x - anchor.w), Math.abs(live.y + live.h - anchor.y - anchor.h)) > W * .035;
+    if (moved) { anchor = live; held = 0; stamped = false; } else held += lap;
+    if (held > CFG.hold && !stamped && source !== 'demo') { boxes.push(live); stamped = true; }
+  } else { anchor = null; held = 0; stamped = false; }
+  if (boxes.length > 8) boxes.shift();
+  fist = fists ? fist + lap : 0;
+  if (fist > .8) boxes = [];                                               // 주먹을 쥐고 있으면 모두 지움
+
+  ctx.drawImage(src, 0, 0);
+  const all = live ? [...boxes, live] : boxes;
+  shatter(dt, (i, j, s) => {
+    if (hash(i, j, 1) < CFG.boxHoles) return false;
+    const x = (i + .5) * s, y = (j + .5) * s, m = hash(i, j, 2) < .16 ? s : 0;   // 가장자리 몇 칸은 밖으로 튀어나감
+    return all.some(b => x > b.x - m && x < b.x + b.w + m && y > b.y - m && y < b.y + b.h + m);
+  });
+  const u = Math.max(W, H) / 1280;
+  if (!showHands) return;
+  hands.forEach(h => scanHand(h, u));
+  if (live) {
+    const k = stamped ? 1 : clamp(held / CFG.hold), { x, y, w, h } = live;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = (stamped ? 3 : 1) * u; ctx.strokeRect(x, y, w, h);
+    ctx.lineWidth = 4 * u; corners(x - 7 * u, y - 7 * u, w + 14 * u, h + 14 * u, (18 + k * 26) * u);
+  }
+}
+function scanHand(h, u) {
+  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1.5 * u;
+  for (const b of BONES) { ctx.beginPath(); b.forEach((i, n) => ctx[n ? 'lineTo' : 'moveTo'](h[i].x, h[i].y)); ctx.stroke(); }
+  h.forEach((p, i) => {
+    const tip = i === 4 || i === 8, q = (tip ? 16 : 8) * u;
+    ctx.fillStyle = tip ? '#fff' : '#000'; ctx.strokeStyle = '#fff';
+    ctx.fillRect(p.x - q / 2, p.y - q / 2, q, q); ctx.strokeRect(p.x - q / 2, p.y - q / 2, q, q);
+  });
+}
+
+/* ───────── 효과 2: 얼굴 스캔 ───────── */
+function corners(x, y, w, h, l) {
+  ctx.beginPath();
+  for (const [cx, cy, a, b] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) { ctx.moveTo(cx + a * l, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + b * l); }
+  ctx.stroke();
+}
+function invert(x, y, w, h, tint) {
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  for (const [op, c] of [['saturation', '#808080'], ['difference', '#fff'], ['multiply', tint]]) { ctx.globalCompositeOperation = op; ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
+  ctx.restore();
+}
+function scan() {
+  ctx.drawImage(src, 0, 0);
+  if (!face) return;
+  const f = i => face[i], u = W / 1280, deg = r => (r * 57.3).toFixed(1);
+  ctx.strokeStyle = ctx.fillStyle = '#fff'; ctx.lineWidth = 1.5 * u;
+  const seg = (a, b) => { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); };
+  seg(f(10), f(152)); seg(f(33), f(263)); seg(f(61), f(291));
+  for (const i of [10, 152, 33, 263, 1, 61, 291, 234, 454]) { const s = 9 * u; ctx.strokeRect(f(i).x - s / 2, f(i).y - s / 2, s, s); }
+  const size = dist(f(10), f(152)), right = Math.max(f(454).x, f(234).x), left = Math.min(f(454).x, f(234).x);
+  const gap = size * .25, onRight = W - right >= left, room = (onRight ? W - right : left) - pad - gap - 24 * u;
+  const w = clamp(Math.min(size * 1.15, room), 140 * u, W * .36), h = w * .75;
+  const x = clamp(onRight ? right + gap : left - gap - w, pad + 16 * u, W - pad - w - 16 * u), y = clamp(f(1).y - h / 2, 0, H - h);
+  const eye = mid(f(33), f(263)), cw = size * .8;
+  ctx.drawImage(src, eye.x - cw / 2, eye.y - cw * .375, cw, cw * .75, x, y, w, h);
+  invert(x, y, w, h, '#e4e4e4'); ctx.lineWidth = 3 * u; corners(x - 5 * u, y - 5 * u, w + 10 * u, h + 10 * u, 22 * u);
+  const iris = f(468) && f(471) ? dist(f(469), f(471)) : size * .06;
+  const rows = [['Yaw', deg(Math.atan2(f(454).z - f(234).z, Math.abs(f(454).x - f(234).x)))], ['Pitch', deg(Math.atan2(f(152).z - f(10).z, Math.abs(f(152).y - f(10).y)))],
+    ['Roll', deg(Math.atan2(f(263).y - f(33).y, f(263).x - f(33).x))], ['Mouth', Math.round(clamp(dist(f(13), f(14)) / size * 4) * 100) + '%'], ['Distance', '~' + Math.round(W * .9 * 1.17 / iris) + 'cm']];
+  ctx.font = `500 ${15 * u}px -apple-system,BlinkMacSystemFont,Inter,"Helvetica Neue",Arial,sans-serif`;
+  const ty = y + h + 128 * u < H * .84 ? y + h + 28 * u : y - 100 * u;
+  rows.forEach(([k, v], n) => { ctx.textAlign = 'left'; ctx.fillText(k, x, ty + n * 21 * u); ctx.textAlign = 'right'; ctx.fillText(v, x + 130 * u, ty + n * 21 * u); });
+}
+
+/* ───────── 효과 3: 엑스레이 창 ───────── */
+const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [0, 9, 10, 11, 12], [0, 13, 14, 15, 16], [0, 17, 18, 19, 20], [5, 9, 13, 17]];
+function xray() {
+  ctx.drawImage(src, 0, 0);
+  const p = ptr ? [ptr.from, ptr.now] : hands.flatMap(h => [h[4], h[8]]);
+  if (p.length < 2) return;
+  const xs = p.map(q => q.x), ys = p.map(q => q.y), x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, h = Math.max(...ys) - y;
+  if (w < 24 || h < 24) return;
+  invert(x, y, w, h, '#e4e4e4');
+  const u = W / 1280;
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.85)';
+  for (const hand of hands) for (const b of BONES) for (let i = 1; i < b.length; i++) { const A = hand[b[i - 1]], B = hand[b[i]]; ctx.lineWidth = dist(hand[0], hand[9]) * .09; ctx.beginPath(); ctx.moveTo(A.x + (B.x - A.x) * .14, A.y + (B.y - A.y) * .14); ctx.lineTo(A.x + (B.x - A.x) * .86, A.y + (B.y - A.y) * .86); ctx.stroke(); }
+  ctx.restore();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = u; ctx.strokeRect(x, y, w, h); ctx.lineWidth = 4 * u; corners(x - 8 * u, y - 8 * u, w + 16 * u, h + 16 * u, 24 * u);
+}
+
+/* ───────── 효과 4: 손끝 연기 ───────── */
+const puffs = [], [puff, pctx] = mk();
+puff.width = puff.height = 64;
+{ const g = pctx.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(240,240,240,.5)'); g.addColorStop(.5, 'rgba(220,220,220,.16)'); g.addColorStop(1, 'rgba(210,210,210,0)'); pctx.fillStyle = g; pctx.fillRect(0, 0, 64, 64); }
+function smoke(dt) {
+  ctx.drawImage(src, 0, 0);
+  const u = W / 1280;
+  for (const t of ptr ? [ptr.now] : hands.flatMap(h => [4, 8, 12, 16, 20].map(i => h[i]))) for (let n = 0; n < (ptr ? 5 : 1); n++) puffs.push({ x: t.x, y: t.y, vx: (Math.random() - .5) * 40 * u, vy: -(50 + Math.random() * 60) * u, r: 14 * u, a: 1 });
+  if (puffs.length > 700) puffs.splice(0, puffs.length - 700);
+  ctx.globalCompositeOperation = 'screen';
+  for (const p of puffs) { p.vx += Math.sin(p.y * .012 / u + p.r) * 60 * dt * u; p.x += p.vx * dt; p.y += p.vy * dt; p.r += 34 * dt * u; p.a -= dt * .5; if (p.a > 0) { ctx.globalAlpha = p.a * .45; ctx.drawImage(puff, p.x - p.r, p.y - p.r, p.r * 2, p.r * 2); } }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  while (puffs[0]?.a <= 0) puffs.shift();
+}
+
+/* ───────── 예시 화면: 카메라 없이도 볼 수 있는 그림 ───────── */
+const [art, actx] = mk();
+function drawArt() {
+  art.width = W; art.height = H;
+  const c = actx, u = Math.min(W, H) / 720, rnd = (n => () => (n = Math.imul(n ^ n >>> 15, 2246822519) + 1831565813 | 0, ((n ^ n >>> 14) >>> 0) / 4294967296))(9);
+  let g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#123a4a'); g.addColorStop(1, '#0a1720'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  c.translate(W / 2, H / 2); c.scale(u, u);
+  const fill = (col, f) => { c.fillStyle = col; c.beginPath(); f(); c.fill(); };
+  const oval = (x, y, a, b, col, r = 0) => fill(col, () => c.ellipse(x, y, a, b, r, 0, 7));
+  const strands = (n, f, cols) => { for (let i = 0; i < n; i++) { const t = i / n; c.strokeStyle = cols[rnd() * cols.length | 0]; c.globalAlpha = .55 + rnd() * .4; c.lineWidth = 1 + rnd() * 3.2; c.beginPath(); f(t, rnd); c.stroke(); } c.globalAlpha = 1; };
+  const hair = ['#2a1230', '#4b1d4e', '#6c2a63', '#8f3d78', '#1b0b22'];
+  fill('#2a1230', () => { c.moveTo(-215, 380); c.bezierCurveTo(-270, -60, -230, -330, 0, -335); c.bezierCurveTo(230, -330, 270, -60, 215, 380); });
+  strands(260, (t, r) => { const s = t < .5 ? -1 : 1, k = (t * 2) % 1; c.moveTo(s * 20 * k, -325 + k * 12); c.bezierCurveTo(s * (140 + 90 * k), -300, s * (150 + 95 * k), 0, s * (110 + 110 * k + r() * 16), 390); }, hair);
+  fill('#c98a6c', () => { c.moveTo(-62, 120); c.lineTo(-68, 260); c.quadraticCurveTo(-90, 300, -330, 345); c.lineTo(-350, 400); c.lineTo(350, 400); c.lineTo(330, 345); c.quadraticCurveTo(90, 300, 68, 260); c.lineTo(62, 120); });
+  fill('#f0ede4', () => { c.moveTo(-340, 345); c.quadraticCurveTo(0, 440, 340, 345); c.lineTo(360, 400); c.lineTo(-360, 400); });
+  fill('#a96c56', () => { c.moveTo(-64, 170); c.quadraticCurveTo(0, 250, 64, 170); c.lineTo(64, 120); c.lineTo(-64, 120); });
+  g = c.createRadialGradient(-20, -70, 20, 0, -20, 230); g.addColorStop(0, '#ffe3cd'); g.addColorStop(.55, '#f0bd9d'); g.addColorStop(1, '#c4825f');
+  fill(g, () => { c.moveTo(0, -250); c.bezierCurveTo(130, -250, 160, -110, 150, -10); c.bezierCurveTo(142, 90, 70, 190, 0, 196); c.bezierCurveTo(-70, 190, -142, 90, -150, -10); c.bezierCurveTo(-160, -110, -130, -250, 0, -250); });
+  oval(-88, 58, 40, 26, 'rgba(226,110,100,.28)'); oval(88, 58, 40, 26, 'rgba(226,110,100,.28)');
+  for (const s of [-1, 1]) {
+    c.save(); c.translate(s * 66, -28); c.scale(s, 1);
+    fill('#f2b632', () => { c.moveTo(-44, 6); c.quadraticCurveTo(0, -54, 56, -22); c.quadraticCurveTo(20, 18, -44, 6); });
+    fill('#fffaf2', () => { c.moveTo(-40, 6); c.quadraticCurveTo(-2, -30, 42, -2); c.quadraticCurveTo(4, 24, -40, 6); c.clip(); });
+    oval(-4, -2, 17, 17, '#4a7fae'); oval(-4, -2, 8, 8, '#10131a'); oval(2, -8, 4, 4, '#fff');
+    c.restore(); c.save(); c.translate(s * 66, -28); c.scale(s, 1); c.strokeStyle = '#1d1016'; c.lineWidth = 5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(-41, 6); c.quadraticCurveTo(-2, -32, 50, -9); c.stroke(); c.lineWidth = 2.5;
+    for (let i = 0; i < 7; i++) { const x = -20 + i * 11; c.beginPath(); c.moveTo(x, -13 + Math.abs(i - 3) * .8); c.lineTo(x + 3 + i * 1.6, -27 + Math.abs(i - 3)); c.stroke(); }
+    c.strokeStyle = '#4b1d4e'; c.lineWidth = 9; c.beginPath(); c.moveTo(-42, -58); c.quadraticCurveTo(6, -84, 54, -58); c.stroke(); c.restore();
+  }
+  c.strokeStyle = '#b87355'; c.lineWidth = 4; c.lineCap = 'round'; c.beginPath(); c.moveTo(12, -20); c.quadraticCurveTo(20, 30, 24, 48); c.quadraticCurveTo(10, 62, -16, 54); c.stroke();
+  fill('#c42f45', () => { c.moveTo(-50, 106); c.quadraticCurveTo(-18, 84, 0, 95); c.quadraticCurveTo(18, 84, 50, 106); c.quadraticCurveTo(0, 156, -50, 106); });
+  c.strokeStyle = '#6d1424'; c.lineWidth = 3; c.beginPath(); c.moveTo(-48, 106); c.quadraticCurveTo(0, 114, 48, 106); c.stroke(); oval(-10, 124, 15, 4, 'rgba(255,220,220,.6)');
+  strands(150, (t, r) => { const x = -150 + t * 300; c.moveTo(x * .3, -330); c.bezierCurveTo(x * .9, -300, x * 1.05, -200, x * 1.02 + r() * 10, -112 - (Math.abs(x) < 120 ? r() * 24 : -90 * r())); }, hair);
+  c.strokeStyle = '#d9dde0'; c.lineWidth = 4; c.setLineDash([2, 7]); c.beginPath(); c.moveTo(-74, 262); c.quadraticCurveTo(0, 372, 74, 262); c.stroke(); c.setLineDash([]); oval(0, 326, 11, 14, '#5fd9c8');
+  c.setTransform(1, 0, 0, 1, 0, 0);
+}
+function fakeHand(x, y, s, open, flip) {   // 21개 관절을 가진 가짜 손
+  const P = [{ x, y, z: 0 }], put = (a, r) => P.push({ x: x + Math.sin(a) * r * s * flip, y: y - Math.cos(a) * r * s, z: 0 });
+  [[-.75, .35, .95], [-.28, .92, .95], [0, 1, 1.05], [.24, .95, .95], [.48, .86, .75]].forEach(([a, b, l], n) => { for (let k = 0; k < 4; k++) { const curl = open * (k / 3) * l + (1 - open) * [0, .16, .06, -.12][k]; put(a * (1 + open * k * .09), b + curl); } });
+  return P;
+}
+function drawHand(h) {
+  const s = dist(h[0], h[9]);
+  for (const [col, w, dx] of [['#8f5640', .3, 0], ['#edb595', .24, -.015]]) {
+    sctx.strokeStyle = sctx.fillStyle = col; sctx.lineCap = sctx.lineJoin = 'round'; sctx.lineWidth = s * w;
+    sctx.beginPath(); [0, 1, 5, 9, 13, 17].forEach((i, n) => sctx[n ? 'lineTo' : 'moveTo'](h[i].x + dx * s, h[i].y)); sctx.closePath(); sctx.fill(); sctx.stroke();
+    for (const b of BONES.slice(0, 5)) { sctx.beginPath(); b.slice(1).forEach((i, n) => sctx[n ? 'lineTo' : 'moveTo'](h[i].x + dx * s, h[i].y)); sctx.stroke(); }
+    sctx.lineWidth = s * w * 1.6; sctx.beginPath(); sctx.moveTo(h[0].x, h[0].y); sctx.lineTo(h[0].x + (h[0].x < W / 2 ? -.25 : .25) * s, H + s); sctx.stroke();
+  }
+}
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+function demo(t) {
+  const u = Math.min(W, H) / 720, dx = still ? 0 : Math.sin(t * .6) * 8 * u, wide = W > H;
+  sctx.drawImage(art, dx, 0);
+  if (dx > 0) sctx.drawImage(art, 0, 0, 1, H, 0, 0, dx + 1, H); else sctx.drawImage(art, W - 1, 0, 1, H, W + dx - 1, 0, 1 - dx, H);
+  const o = still ? 1 : clamp(.5 - Math.cos(t * 1.05) * .95), s = (wide ? 105 : 90) * u;
+  hands = [fakeHand(W / 2 + (wide ? 440 : 255) * u, H * (wide ? .8 : .86), s, mode === 'tile' ? o : .9, 1)];
+  if (mode === 'xray') hands = [fakeHand(W / 2 + (170 + 90 * o) * u, H / 2 + 200 * u, s, .8, 1), fakeHand(W / 2 - (170 + 90 * o) * u, H / 2 + 200 * u, s, .8, -1)];
+  if (mode === 'box') hands = [fakeHand(W / 2 + (60 + 170 * o) * u, H / 2 + (120 - 60 * o) * u, s, .9, 1), fakeHand(W / 2 - (60 + 170 * o) * u, H / 2 + (190 + 110 * o) * u, s, .9, -1)];
+  hands.forEach(drawHand);
+  const q = (x, y, z = 0) => ({ x: W / 2 + dx + x * u, y: H / 2 + y * u, z });
+  face = Object.assign([], { 1: q(4, 50), 10: q(0, -210), 152: q(0, 194), 33: q(-108, -28), 263: q(108, -28), 61: q(-50, 106), 291: q(50, 106), 234: q(-150, 0), 454: q(150, 0), 13: q(0, 108), 14: q(0, 112) });
+}
+
+/* ───────── 입력 ───────── */
+function stop() { stream?.getTracks().forEach(t => t.stop()); stream = null; if (media?.src) URL.revokeObjectURL(media.src); media?.pause?.(); media = null; $('cam').textContent = 'Start camera'; $('cam').className = ''; }
+function toDemo(msg) { stop(); source = 'demo'; const r = $('stage').getBoundingClientRect(); resize(...(r.width >= r.height ? [1280, 720] : [900, 1200])); drawArt(); notice = msg || ''; }
+let notice = '';
+async function camera() {
+  if (stream) return toDemo();
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
+    stop(); stream = s;
+    const v = document.createElement('video'); v.playsInline = v.muted = true; v.srcObject = s; await v.play();
+    media = v; source = 'camera'; notice = ''; resize(v.videoWidth, v.videoHeight); $('cam').textContent = 'Stop camera'; $('cam').className = 'on'; loadTracker();
+  } catch (e) {
+    notice = e.name === 'NotFoundError' ? 'No camera found. Try opening a photo or video.' : 'The camera isn’t available here. Use Chrome on a computer, or open a photo or video.';
+  }
+}
+async function openFile(f) {
+  if (!f) return;
+  const url = URL.createObjectURL(f), video = f.type.startsWith('video');
+  const m = video ? document.createElement('video') : new Image();
+  try {
+    if (video) { m.playsInline = m.muted = m.loop = true; m.src = url; await m.play(); } else { m.src = url; await m.decode(); }
+    stop(); media = m; source = video ? 'video' : 'image'; notice = ''; touched = false; tries = 0;
+    resize(m.videoWidth || m.naturalWidth, m.videoHeight || m.naturalHeight); loadTracker();
+  } catch { URL.revokeObjectURL(url); notice = 'That file can’t be opened. Try a JPG, PNG or MP4.'; }
+}
+function fit() { const r = $('stage').getBoundingClientRect(), q = r.width / r.height / (W / H); out.className = q > .74 && q < 1.35 ? 'cover' : ''; pad = out.className && q < 1 ? W * (1 - q) / 2 : 0; }
+new ResizeObserver(fit).observe($('stage'));
+const fingers = new Map();
+const at = e => { const r = out.getBoundingClientRect(), k = Math[out.className ? 'max' : 'min'](r.width / W, r.height / H); return { x: (e.clientX - r.left - (r.width - W * k) / 2) / k, y: (e.clientY - r.top - (r.height - H * k) / 2) / k }; };
+out.onpointerdown = e => { try { out.setPointerCapture(e.pointerId); } catch {} fingers.set(e.pointerId, at(e)); const p = at(e); ptr = { from: p, now: p, at: p, spread: 0 }; touched = true; notice = ''; };
+out.onpointermove = e => {
+  if (!fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, at(e));
+  const [a, b] = [...fingers.values()];
+  ptr = b ? { from: a, now: b, at: mid(a, b), spread: dist(a, b) * .8 } : { ...ptr, now: a, spread: dist(ptr.from, a) };
+};
+out.onpointerup = out.onpointercancel = e => { fingers.delete(e.pointerId); if (!fingers.size) ptr = null; };
+
+/* ───────── 저장 ───────── */
+async function save(blob, ext) {
+  const d = new Date(), z = n => String(n).padStart(2, '0'), name = `jogak-${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.${ext}`;
+  try {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3);
+  } catch { notice = 'Couldn’t save the file.'; }
+}
+let rec = null, recAt = 0;
+function record() {
+  if (rec) return rec.stop();
+  const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => window.MediaRecorder?.isTypeSupported(t));
+  if (!type) { notice = 'This browser can’t record.'; return; }
+  const parts = [], s = out.captureStream(30);
+  rec = new MediaRecorder(s, { mimeType: type, videoBitsPerSecond: 1.2e7 });
+  rec.ondataavailable = e => e.data.size && parts.push(e.data);
+  rec.onstop = () => { s.getTracks().forEach(t => t.stop()); rec = null; $('rec').textContent = 'Record'; $('time').hidden = true; $('rec').ariaPressed = 'false'; save(new Blob(parts, { type: type.split(';')[0] }), type.includes('mp4') ? 'mp4' : 'webm'); };
+  rec.start(500); $('rec').textContent = 'Stop'; recAt = performance.now(); $('time').hidden = false; $('rec').ariaPressed = 'true';
+}
+
+/* ───────── 화면 구성과 반복 ───────── */
+const MODES = {
+  box: ['Box', handBox, 'Frame a box with both hands. Hold still to keep it, make a fist to clear.', 'Drag on the picture to draw a box.'],
+  tile: ['Shatter', tiles, 'Open your hand to break the picture. Close it to put it back.', 'Press and drag outward to break the picture.'],
+  scan: ['Scan', scan, 'Look at the camera.', 'Open a photo with a face in it.'],
+  xray: ['X-ray', xray, 'Make a window with your thumb and index finger.', 'Drag to open a window.'],
+  smoke: ['Smoke', smoke, 'Smoke rises from your fingertips.', 'Drag across the picture.'],
+};
+$('modes').innerHTML = Object.entries(MODES).map(([k, m], i) => `<button data-m="${k}" title="Shortcut: ${i + 1}">${m[0]}</button>`).join('');
+function pick(m) { mode = m; document.querySelectorAll('[data-m]').forEach(b => b.ariaPressed = b.dataset.m === m); cells.clear(); $('size-l').hidden = $('mix').hidden = m !== 'tile' && m !== 'box'; $('pin').hidden = m !== 'tile'; $('wipe').hidden = $('skel').hidden = m !== 'box'; }
+$('modes').onclick = e => e.target.dataset.m && pick(e.target.dataset.m);
+$('cam').onclick = camera;
+$('file').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
+$('mix').onclick = () => { seed = 1 + Math.random() * 1e6 | 0; };
+$('pin').onclick = () => { pinned = !pinned; $('pin').ariaPressed = pinned; };
+$('wipe').onclick = clearBoxes;
+$('skel').onclick = () => { showHands = !showHands; $('skel').ariaPressed = showHands; };
+$('shot').onclick = () => out.toBlob(b => save(b, 'png'), 'image/png');
+$('rec').onclick = record;
+$('size').oninput = () => { cells.clear(); try { localStorage.jogakSize = $('size').value; } catch {} };
+try { if (localStorage.jogakSize) $('size').value = localStorage.jogakSize; } catch {}
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const m = Object.keys(MODES)[e.key - 1], id = { KeyS: 'mix', KeyF: 'pin', KeyC: 'wipe', KeyM: 'mono', KeyH: 'skel', KeyP: 'shot', KeyR: 'rec' }[e.code];
+  if (m) pick(m); else if (id && !$(id).hidden) $(id).click();
+});
+
+let mono = true;
+$('mono').onclick = () => { mono = !mono; $('mono').ariaPressed = mono; };
+let last = 0, lap = 0, seen = -1, tries = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const t = now / 1000; lap = Math.min(.4, t - last); const dt = Math.min(.05, lap); last = t;
+  if (source === 'demo') demo(t);
+  else if (media) {
+    if (source === 'camera') { sctx.save(); sctx.translate(W, 0); sctx.scale(-1, 1); sctx.drawImage(media, 0, 0, W, H); sctx.restore(); }   // 거울처럼
+    else sctx.drawImage(media, 0, 0, W, H);
+    if (source === 'image' ? tracker.face && !face && tries++ < 8 : media.currentTime !== seen) { seen = media.currentTime; try { track(); } catch (e) { console.error(e); tracker.failed = true; tracker.hand = null; } }
+  }
+  if (mono) { sctx.globalCompositeOperation = 'saturation'; sctx.fillStyle = '#808080'; sctx.fillRect(0, 0, W, H); sctx.globalCompositeOperation = 'source-over'; }
+  MODES[mode][1](dt);
+  if (rec) { const n = (now - recAt) / 1000 | 0; $('time').textContent = `${n / 60 | 0}:${String(n % 60).padStart(2, '0')}`; }
+  const waiting = source !== 'demo' && !tracker.failed && !tracker.face;
+  if (notice) say(notice);
+  else if (source === 'demo') say('Demo. ' + MODES[mode][2]);
+  else if (tracker.failed) say('Hand tracking didn’t load. ' + MODES[mode][3]);
+  else if (!waiting) say(source === 'image' ? (touched || mode === 'scan' && face ? '' : MODES[mode][3]) : hands.length || mode === 'scan' && face ? '' : MODES[mode][2]);
+}
+pick('box'); toDemo(); requestAnimationFrame(frame);
+window.jogak = { state: () => ({ source, W, H, hands: hands.length, open: hands.map(openness), face: !!face, amount, boxes: boxes.length, live, tiles: cells.size, tracker: { ready: !!tracker.face, failed: tracker.failed } }) };
+</script>
+</body>
+</html>
